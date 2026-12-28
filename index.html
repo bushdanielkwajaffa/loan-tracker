@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Investment Tracker</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#17663f">
+<meta name="claude:search" content="A naira loan investment tracker. Record a requested amount and its interest, mark when money is sent and when the lump sum comes back, and see money out, interest earned and overdue items. Also a lending or loan book.">
+<style>
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);color-scheme:light;--bg:#f4f6f3;--card:#fff;--ink:#17201a;--mute:#5d6b61;--line:#d9e0da;--acc:#17663f;--on:#fff;--bad:#b3341f}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){color-scheme:dark;--bg:#101512;--card:#19211c;--ink:#e8efe9;--mute:#9aaa9f;--line:#2c382f;--acc:#6fcf97;--on:#08150d;--bad:#ff8a75}}
+:root[data-theme=dark]{color-scheme:dark;--bg:#101512;--card:#19211c;--ink:#e8efe9;--mute:#9aaa9f;--line:#2c382f;--acc:#6fcf97;--on:#08150d;--bad:#ff8a75}
+*{box-sizing:border-box}html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+main{max-width:640px;margin:auto;padding:16px}h1{font-size:1.4rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+label{font-size:.8rem;color:var(--mute);display:block}
+input,select,textarea,button{font:inherit;width:100%;padding:9px;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button{cursor:pointer;width:auto}.pri{background:var(--acc);color:var(--on);border:0;font-weight:600}
+.full{grid-column:1/-1}.big{font-size:1.2rem;font-weight:700}.mute{color:var(--mute);font-size:.85rem}.bad{color:var(--bad)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>Investment Tracker</h1>
+<div class="grid" id="stats"></div>
+<form class="card grid" id="f">
+<label>Amount requested (₦)<input id="amt" type="number" min="1" required></label>
+<label>Interest (₦)<input id="int" type="number" min="0" required></label>
+<label class="full">Due date<input id="due" type="date"></label>
+<div class="full mute" id="prev"></div>
+<button class="pri full" id="save">Add request</button>
+</form>
+<select id="filter" aria-label="Filter"><option value="">All</option><option value="req">Requested</option><option value="out">Sent out</option><option value="done">Returned</option></select>
+<div id="list" style="margin-top:10px"></div>
+<details class="card"><summary>Backup and restore</summary>
+<p class="mute">Records stay in this browser only. Copy this text somewhere safe; paste it back to restore.</p>
+<textarea id="bk" rows="4"></textarea>
+<div class="row"><button id="restore">Restore from text</button><span class="mute" id="msg"></span></div>
+</details>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let data=[],edit=null,armed=null;
+try{data=JSON.parse(localStorage.getItem('loans'))||[]}catch(e){}
+const N=n=>'₦'+Number(n).toLocaleString('en-NG');
+const send=l=>l.amt;
+const back=l=>l.amt+l.int;
+const today=()=>new Date().toLocaleDateString('en-CA');
+function store(){try{localStorage.setItem('loans',JSON.stringify(data))}catch(e){$('msg').textContent='Could not save on this device. Copy the backup.'}render()}
+function el(tag,text,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;return e}
+function preview(){const l={amt:+$('amt').value,int:+$('int').value};$('prev').textContent=l.amt?`You send ${N(send(l))} · You receive ${N(back(l))}`:''}
+function render(){
+ const sum=(s,f)=>data.filter(l=>l.status===s).reduce((a,l)=>a+f(l),0);
+ $('stats').replaceChildren(...[['Capital out',sum('out',send)],['Expected back',sum('out',back)],['Interest earned',sum('done',l=>l.int)],['Interest pending',sum('out',l=>l.int)]].map(([k,v])=>{const d=el('div','','card');d.append(el('div',k,'mute'),el('div',N(v),'big'));return d}));
+ const rows=data.filter(l=>!$('filter').value||l.status===$('filter').value).map(l=>{
+  const d=el('div','','card'),late=l.status==='out'&&l.due&&l.due<today();
+  d.append(el('div',N(l.amt),'big'),
+   el('div',`Interest ${N(l.int)} · Return ${N(back(l))}`,'mute'),
+   el('div',{req:'Requested',out:'Sent '+l.sent,done:'Returned '+l.ret}[l.status]+(l.due?' · Due '+l.due:'')+(late?' · OVERDUE':''),late?'bad':'mute'));
+  const r=el('div','','row');
+  const btn=(t,fn,c)=>{const b=el('button',t,c);b.onclick=fn;r.append(b)};
+  if(l.status==='req')btn('Mark sent',()=>{l.status='out';l.sent=today();store()},'pri');
+  if(l.status==='out')btn('Mark returned',()=>{l.status='done';l.ret=today();store()},'pri');
+  btn('Edit',()=>{edit=l.id;for(const k of ['amt','int','due'])$(k).value=l[k];$('save').textContent='Save changes';preview();$('f').scrollIntoView()});
+  btn(armed===l.id?'Tap again to delete':'Delete',()=>{if(armed===l.id){data=data.filter(x=>x!==l);if(edit===l.id)reset();store()}else{armed=l.id;render()}});
+  d.append(r);return d});
+ $('list').replaceChildren(...(rows.length?rows:[el('p','No records here yet.','mute')]));
+ $('bk').value=JSON.stringify(data);
+}
+function reset(){edit=null;$('f').reset();$('save').textContent='Add request';preview()}
+$('f').oninput=preview;
+$('f').onsubmit=e=>{e.preventDefault();
+ const v={amt:+$('amt').value,int:+$('int').value,due:$('due').value};
+ const old=data.find(l=>l.id===edit);
+ if(old)Object.assign(old,v);else data.unshift({id:Date.now(),status:'req',...v});
+ reset();store()};
+$('filter').onchange=render;
+$('restore').onclick=()=>{try{const x=JSON.parse($('bk').value);if(!Array.isArray(x))throw 0;data=x;store();$('msg').textContent='Restored.'}catch(e){$('msg').textContent='That text is not a valid backup.'}};
+render();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js');
+</script>
+</body>
+</html>
